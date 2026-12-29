@@ -24,9 +24,8 @@ jobs:
       - name: Install pinned Flutter SDK
         shell: bash
         run: |
-          git init "${RUNNER_TEMP}/flutter-sdk"
-          git -C "${RUNNER_TEMP}/flutter-sdk" fetch --depth=1 https://github.com/flutter/flutter.git a402d9a4376add5bc2d6b1e33e53edaae58c07f8
-          git -C "${RUNNER_TEMP}/flutter-sdk" checkout --detach FETCH_HEAD
+          git clone --depth=1 --branch 3.35.3 https://github.com/flutter/flutter.git "${RUNNER_TEMP}/flutter-sdk"
+          test "$(git -C "${RUNNER_TEMP}/flutter-sdk" rev-parse HEAD)" = "a402d9a4376add5bc2d6b1e33e53edaae58c07f8"
           echo "${RUNNER_TEMP}/flutter-sdk/bin" >> "$GITHUB_PATH"
       - run: flutter --version
       - run: flutter pub get --enforce-lockfile
