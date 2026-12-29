@@ -28,12 +28,7 @@ jobs:
           test "$(git -C "${RUNNER_TEMP}/flutter-sdk" rev-parse HEAD)" = "a402d9a4376add5bc2d6b1e33e53edaae58c07f8"
           echo "${RUNNER_TEMP}/flutter-sdk/bin" >> "$GITHUB_PATH"
       - run: flutter --version
-      - run: flutter pub get
-      - name: Print dependency lockfile for review
-        run: |
-          echo LOCKFILE_BEGIN
-          cat pubspec.lock
-          echo LOCKFILE_END
+      - run: flutter pub get --enforce-lockfile
       - run: flutter analyze
       - run: flutter test
       - run: flutter build apk --debug
