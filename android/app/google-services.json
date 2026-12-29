@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "133153428389",
+    "project_id": "dateline-bb0ff",
+    "storage_bucket": "dateline-bb0ff.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:133153428389:android:deb9fcbfad395fa1720e4c",
+        "android_client_info": {
+          "package_name": "com.dasseviatechnologies.sevenfortwo"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "133153428389-ubdj6lesahm5c0glfbfts9qg1c9a6tvh.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCEsrXA0cGC9YV2d0cL6vucIxTMlH2LcS4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "133153428389-ubdj6lesahm5c0glfbfts9qg1c9a6tvh.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
