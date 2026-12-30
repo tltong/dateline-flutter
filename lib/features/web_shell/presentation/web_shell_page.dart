@@ -21,6 +21,7 @@ class WebShellPage extends StatefulWidget {
     required this.onSignOut,
     this.messaging,
     this.notifications,
+    this.notificationCleanup,
   });
 
   final String uid;
@@ -29,6 +30,7 @@ class WebShellPage extends StatefulWidget {
   final Future<void> Function() onSignOut;
   final MessagingGateway? messaging;
   final NotificationService? notifications;
+  final NotificationAuthCleanup? notificationCleanup;
 
   @override
   State<WebShellPage> createState() => _WebShellPageState();
@@ -37,6 +39,7 @@ class WebShellPage extends StatefulWidget {
 class _WebShellPageState extends State<WebShellPage>
     with WidgetsBindingObserver {
   NotificationController? _push;
+  bool _notificationsStarted = false;
   bool _openingNotice = false;
   String? _lastBadgeRef;
   late final WebViewController _controller;
@@ -67,12 +70,26 @@ class _WebShellPageState extends State<WebShellPage>
         currentUser: () => _sameUser,
         uid: widget.uid,
       )..addListener(_pushChanged);
-      unawaited(_push!.start());
+      widget.notificationCleanup?.track(
+        widget.uid,
+        _push!.disable,
+        () => _push!.needsCleanup,
+      );
+      unawaited(_startNotifications());
     }
     _controller = WebViewController(
       onPermissionRequest: (request) => unawaited(request.deny()),
     );
     unawaited(_configure());
+  }
+
+  Future<void> _startNotifications() async {
+    await widget.notificationCleanup?.settled;
+    if (!mounted || !_sameUser || _logout) return;
+    await _push?.start();
+    if (mounted && _sameUser && !_logout) {
+      setState(() => _notificationsStarted = true);
+    }
   }
 
   Future<void> _configure() async {
@@ -308,7 +325,9 @@ if (window.top === window &&
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && !_logout) {
-      unawaited(_push?.refresh() ?? Future.value());
+      if (_notificationsStarted) {
+        unawaited(_push?.refresh() ?? Future.value());
+      }
       unawaited(_refreshBadge());
     }
   }
@@ -368,7 +387,7 @@ if (window.top === window && window.location.origin === 'https://dateline-bb0ff.
 
   Future<void> _toggleNotifications() async {
     final push = _push;
-    if (push == null || !_ready || _logout) return;
+    if (push == null || !_ready || _logout || !_notificationsStarted) return;
     if (push.enabled) {
       await push.disable();
       return;
@@ -516,7 +535,7 @@ if (window.top === window && window.location.origin === 'https://dateline-bb0ff.
                     ? Icons.notifications_active_outlined
                     : Icons.notifications_off_outlined,
               ),
-              onPressed: _ready && !_logout && !_push!.busy
+              onPressed: _ready && !_logout && _notificationsStarted && !_push!.busy
                   ? _toggleNotifications
                   : null,
             ),

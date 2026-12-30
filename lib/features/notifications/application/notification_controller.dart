@@ -34,6 +34,7 @@ class NotificationController extends ChangeNotifier {
   Timer? _dismissal;
   bool _closed = false;
   bool _enabled = false;
+  bool _registered = false;
   bool _busy = false;
   bool _started = false;
   int _generation = 0;
@@ -41,7 +42,8 @@ class NotificationController extends ChangeNotifier {
   Future<void>? _disabling;
   bool _valid(int generation) => _active && generation == _generation;
 
-  bool get enabled => _enabled;
+  bool get enabled => _enabled && _registered;
+  bool get needsCleanup => _enabled || _busy || _messaging.autoInitEnabled;
   bool get busy => _busy;
   PushNotice? get notice => _notice;
   PushNotice? get pending => _pending;
@@ -56,11 +58,11 @@ class NotificationController extends ChangeNotifier {
     _started = true;
     _subscriptions.addAll([
       _messaging.tokenRefresh.listen((token) {
-        if (_active && _enabled) unawaited(_register(token));
+        if (_active && _enabled) unawaited(_refreshToken(token));
       }, onError: (Object _) {}),
       _messaging.foreground.listen((data) {
         final notice = PushNotice.parse(data);
-        if (!_active || !_enabled || notice == null) return;
+        if (!_active || !enabled || notice == null) return;
         _notice = notice;
         _dismissal?.cancel();
         _dismissal = Timer(const Duration(seconds: 8), dismiss);
@@ -77,9 +79,18 @@ class NotificationController extends ChangeNotifier {
     }
   }
 
+  Future<void> _refreshToken(String token) async {
+    final generation = _generation;
+    try {
+      await _register(token, throwOnFailure: true);
+    } catch (_) {
+      if (_valid(generation)) await disable();
+    }
+  }
+
   void _opened(PushData data) {
     final notice = PushNotice.parse(data);
-    if (!_active || !_enabled || notice == null) return;
+    if (!_active || !enabled || notice == null) return;
     _pending = notice;
     _changed();
   }
@@ -94,16 +105,19 @@ class NotificationController extends ChangeNotifier {
       if (!_valid(generation)) return;
       if (_messaging.autoInitEnabled && granted) {
         _enabled = true;
-        _changed();
         final token = await _messaging.getToken();
         if (_valid(generation) && _enabled && token != null) {
-          await _register(token);
+          await _register(token, throwOnFailure: true);
+        } else if (_valid(generation)) {
+          await disable();
         }
       } else if (_messaging.autoInitEnabled || _token != null) {
         await disable();
       }
     } catch (_) {
-      // A temporary backend/network error must not disrupt the web session.
+      // A failed registration cannot appear enabled. Disable only messaging;
+      // the web session remains available and the user can retry opt-in.
+      if (_valid(generation)) await disable();
     }
   }
 
@@ -133,11 +147,12 @@ class NotificationController extends ChangeNotifier {
       await _register(token, throwOnFailure: true);
       if (!_valid(generation)) return false;
       await _messaging.setConsent(_uid);
-      return _valid(generation) && _enabled;
+      return _valid(generation) && enabled;
     } catch (_) {
       // If registration fails, remain opted out rather than silently claiming
       // notifications work. The user can retry the enable action.
       _enabled = false;
+      _registered = false;
       try {
         await _messaging.setConsent(null);
       } catch (_) {}
@@ -164,15 +179,24 @@ class NotificationController extends ChangeNotifier {
   Future<void> _register(String token, {bool throwOnFailure = false}) {
     final action = _queue.then((_) async {
       if (!_active || !_enabled) return;
-      if (token == _token &&
+      if (_registered &&
+          token == _token &&
           _registeredAt != null &&
           _clock().difference(_registeredAt!) < const Duration(hours: 24)) {
         return;
       }
       final old = _token;
-      await _service.register(token);
+      try {
+        await _service.register(token);
+      } catch (_) {
+        _registered = false;
+        _changed();
+        rethrow;
+      }
+      _registered = true;
       _token = token;
       _registeredAt = _clock();
+      _changed();
       if (old != null && old != token && _currentUser()) {
         try {
           await _service.unregister(old);
@@ -195,11 +219,11 @@ class NotificationController extends ChangeNotifier {
   }
 
   Future<String?> resolve(PushNotice notice) async {
-    if (!_active || !_enabled || _token == null) return null;
+    if (!_active || !enabled || _token == null) return null;
     final generation = _generation;
     try {
       final date = await _service.resolve(notice, _token!);
-      return _valid(generation) && _enabled ? date : null;
+      return _valid(generation) && enabled ? date : null;
     } catch (_) {
       return null;
     }
@@ -220,6 +244,7 @@ class NotificationController extends ChangeNotifier {
     final wasEnabled =
         _enabled || _messaging.autoInitEnabled || _enabling != null;
     _enabled = false;
+    _registered = false;
     _pending = null;
     dismiss();
     // Disable future token generation before unregistering. Finish an already
@@ -247,6 +272,7 @@ class NotificationController extends ChangeNotifier {
     }
     _token = null;
     _registeredAt = null;
+    _registered = false;
     if (wasEnabled) {
       try {
         await _messaging.deleteToken();

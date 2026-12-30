@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../features/auth/auth_module.dart';
@@ -31,12 +33,39 @@ class SevenForTwoApp extends StatefulWidget {
 
 class _SevenForTwoAppState extends State<SevenForTwoApp> {
   late Stream<AuthSession?> _sessions = widget.auth.sessionChanges;
+  NotificationAuthCleanup? _notificationCleanup;
+  StreamSubscription<AuthSession?>? _authCleanupSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    _listenForNotificationCleanup();
+  }
+
+  void _listenForNotificationCleanup() {
+    unawaited(_authCleanupSubscription?.cancel());
+    final messaging = widget.messaging;
+    if (messaging == null) return;
+    final guard = _notificationCleanup ??= NotificationAuthCleanup(messaging);
+    guard.observe(widget.auth.currentSession?.uid);
+    _authCleanupSubscription = _sessions.listen(
+      (session) => guard.observe(session?.uid),
+      onError: (Object _) {},
+    );
+  }
+
+  @override
+  void dispose() {
+    unawaited(_authCleanupSubscription?.cancel());
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(covariant SevenForTwoApp oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.auth != widget.auth) {
       _sessions = widget.auth.sessionChanges;
+      _listenForNotificationCleanup();
     }
   }
 
@@ -78,6 +107,7 @@ class _SevenForTwoAppState extends State<SevenForTwoApp> {
           issuer: widget.issuer,
           messaging: widget.messaging,
           notifications: widget.notifications,
+          notificationCleanup: _notificationCleanup,
           onSignOut: widget.auth.signOut,
         );
       },

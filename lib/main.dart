@@ -18,16 +18,6 @@ Future<void> main() async {
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   final auth = FirebaseAuthService();
   final messaging = FirebaseMessagingGateway();
-  if (auth.currentSession == null && messaging.autoInitEnabled) {
-    // Recover from process death during sign-out. No account may inherit a
-    // previous account's persisted opt-in or pending OS notification.
-    try {
-      await messaging.setConsent(null);
-      await messaging.setAutoInit(false);
-      await messaging.deleteToken();
-      await messaging.clearDeliveredNotifications();
-    } catch (_) {}
-  }
   runApp(
     SevenForTwoApp(
       auth: auth,

@@ -222,6 +222,48 @@ void main() {
       expect(service.registered, isEmpty);
     },
   );
+  test('signed-out startup clears prior opt-in once', () async {
+    messaging.auto = true;
+    messaging.consent = 'old-user';
+    final cleanup = NotificationAuthCleanup(messaging);
+    cleanup.observe(null);
+    cleanup.observe(null);
+    await cleanup.settled;
+    expect(messaging.auto, false);
+    expect(messaging.consent, isNull);
+    expect(messaging.deleted, 1);
+    expect(messaging.cleared, 1);
+  });
+
+  test('unexpected auth change finishes old cleanup before next account', () async {
+    await controller.start();
+    await controller.enable();
+    final cleanup = NotificationAuthCleanup(messaging);
+    cleanup.track('user-a', controller.disable, () => controller.needsCleanup);
+    signedIn = false;
+    cleanup.observe(null);
+    cleanup.observe('user-b');
+    await cleanup.settled;
+    expect(messaging.auto, false);
+    expect(messaging.consent, isNull);
+    expect(messaging.deleted, 1);
+    expect(controller.enabled, false);
+    cleanup.observe(null);
+    await cleanup.settled;
+    expect(messaging.deleted, 1);
+  });
+
+  test('restored consent is disabled when registration fails', () async {
+    messaging.auto = true;
+    messaging.permission = true;
+    messaging.consent = 'user-a';
+    service.fail = true;
+    await controller.start();
+    expect(controller.enabled, false);
+    expect(messaging.auto, false);
+    expect(messaging.consent, isNull);
+  });
+
   testWidgets(
     'foreground banner is brief copy with tappable open and dismiss',
     (tester) async {
