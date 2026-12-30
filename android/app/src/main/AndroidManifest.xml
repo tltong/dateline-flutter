@@ -23,6 +23,19 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <!-- The app_links package owns deep-link delivery. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
+            <!-- Restrict app links to existing date-detail and date-preview routes.
+                 Safety recipient links remain in the browser until the safe recipient flow is implemented. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="dateline-bb0ff.web.app"
+                    android:path="/features/dating/date_lifecycle/pages/date/date.html" />
+                <data android:scheme="https" android:host="dateline-bb0ff.web.app"
+                    android:path="/features/dating/date_discovery/pages/date-preview/date-preview.html" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
@@ -40,6 +53,10 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <intent>
+            <action android:name="android.intent.action.INSERT" />
+            <data android:mimeType="vnd.android.cursor.item/event" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
