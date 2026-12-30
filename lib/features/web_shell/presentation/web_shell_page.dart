@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../application/session_handshake.dart';
 import '../domain/web_session.dart';
@@ -33,6 +34,7 @@ class _WebShellPageState extends State<WebShellPage> {
   Timer? _deadline;
   int _generation = 0;
   bool _configured = false;
+  bool _authenticated = false;
   bool _ready = false;
   bool _failed = false;
   bool _logout = false;
@@ -47,12 +49,25 @@ class _WebShellPageState extends State<WebShellPage> {
   void initState() {
     super.initState();
     _handshake = SessionHandshake(widget.uid);
-    _controller = WebViewController();
+    _controller = WebViewController(
+      onPermissionRequest: (request) => unawaited(request.deny()),
+    );
     unawaited(_configure());
   }
 
   Future<void> _configure() async {
     try {
+      final platform = _controller.platform;
+      if (platform is AndroidWebViewController) {
+        // Device capabilities belong to later native features, not arbitrary web
+        // content. Keep mixed content, files, content URLs and debugging disabled.
+        await AndroidWebViewController.enableDebugging(false);
+        await platform.setAllowFileAccess(false);
+        await platform.setAllowContentAccess(false);
+        await platform.setGeolocationEnabled(false);
+        await platform.setMixedContentMode(MixedContentMode.neverAllow);
+        await platform.setMediaPlaybackRequiresUserGesture(true);
+      }
       await _controller.setJavaScriptMode(JavaScriptMode.unrestricted);
       await _controller.setBackgroundColor(Colors.transparent);
       await _controller.addJavaScriptChannel(
@@ -63,8 +78,13 @@ class _WebShellPageState extends State<WebShellPage> {
         NavigationDelegate(
           onNavigationRequest: _navigate,
           onPageStarted: _pageStarted,
+          onPageFinished: (url) => unawaited(_pageFinished(url)),
           onProgress: (progress) {
             if (mounted && !_logout) setState(() => _progress = progress);
+          },
+          onSslAuthError: (error) {
+            unawaited(error.cancel());
+            _fail();
           },
           onWebResourceError: (error) {
             if (error.isForMainFrame == true ||
@@ -93,6 +113,7 @@ class _WebShellPageState extends State<WebShellPage> {
     _handshake = SessionHandshake(widget.uid);
     setState(() {
       _failed = false;
+      _authenticated = false;
       _ready = false;
       _progress = 0;
     });
@@ -113,7 +134,7 @@ class _WebShellPageState extends State<WebShellPage> {
       return NavigationDecision.prevent;
     }
     final url = request.url;
-    if (_logout || !_ready) {
+    if (_logout || !_authenticated) {
       return WebShellPolicy.isBootstrap(url)
           ? NavigationDecision.navigate
           : NavigationDecision.prevent;
@@ -140,16 +161,37 @@ class _WebShellPageState extends State<WebShellPage> {
       if (!WebShellPolicy.isBootstrap(url)) unawaited(_finishLogout());
       return;
     }
-    if (_ready && WebShellPolicy.isLogin(url)) {
+    if (_authenticated && WebShellPolicy.isLogin(url)) {
       unawaited(_finishLogout());
       return;
     }
-    if ((!_ready && !WebShellPolicy.isBootstrap(url)) ||
-        (_ready && !WebShellPolicy.isProductPage(url))) {
+    if ((!_authenticated && !WebShellPolicy.isBootstrap(url)) ||
+        (_authenticated && !WebShellPolicy.isProductPage(url))) {
       _fail();
       return;
     }
     setState(() => _progress = 0);
+  }
+
+  Future<void> _pageFinished(String url) async {
+    final generation = _generation;
+    if (!_current(generation) ||
+        !_authenticated ||
+        !WebShellPolicy.isProductPage(url)) {
+      return;
+    }
+    try {
+      final activeUrl = await _controller.currentUrl();
+      if (!_current(generation) ||
+          !_authenticated ||
+          !WebShellPolicy.isProductPage(activeUrl)) {
+        return;
+      }
+      _deadline?.cancel();
+      if (!_ready) setState(() => _ready = true);
+    } catch (_) {
+      if (_current(generation)) _fail();
+    }
   }
 
   Future<void> _onMessage(String raw) async {
@@ -175,7 +217,7 @@ class _WebShellPageState extends State<WebShellPage> {
       return;
     }
     if (_failed) return;
-    if (_ready) {
+    if (_authenticated) {
       if (event.type == BridgeEventType.signedOut &&
           WebShellPolicy.isProductPage(currentUrl)) {
         await _finishLogout();
@@ -215,8 +257,11 @@ class _WebShellPageState extends State<WebShellPage> {
         if (!_handshake.ready(event) || !_current(generation)) return;
         _deadline?.cancel();
         setState(() {
-          _ready = true;
+          _authenticated = true;
           _progress = 0;
+        });
+        _deadline = Timer(const Duration(seconds: 25), () {
+          if (_current(generation) && !_ready) _fail();
         });
         // Replace bootstrap history: the Android back button cannot reopen it.
         try {
@@ -245,6 +290,7 @@ if (window.top === window &&
     ++_generation;
     setState(() {
       _failed = true;
+      _authenticated = false;
       _ready = false;
     });
   }
@@ -254,7 +300,10 @@ if (window.top === window &&
     _logout = true;
     ++_generation;
     _deadline?.cancel();
-    setState(() => _ready = false);
+    setState(() {
+      _authenticated = false;
+      _ready = false;
+    });
     // Clear the web SDK's session first; if offline, the isolated WebView is
     // discarded and storage cleared before returning to the native login.
     _deadline = Timer(const Duration(seconds: 8), () {
@@ -273,7 +322,10 @@ if (window.top === window &&
     _logout = true;
     ++_generation;
     _deadline?.cancel();
-    setState(() => _ready = false);
+    setState(() {
+      _authenticated = false;
+      _ready = false;
+    });
     for (final clear in <Future<void> Function()>[
       _controller.clearLocalStorage,
       _controller.clearCache,

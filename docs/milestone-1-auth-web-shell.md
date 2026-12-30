@@ -14,9 +14,11 @@ A Firebase custom token is a bearer credential during its short validity period,
 
 ## Shell boundaries
 
-The native container registers a strict allowlist of existing HTTPS paths only. It blocks external domains, arbitrary schemes, non-main-frame navigation, diagnostics, unsafe checkout links and embedded login. The existing web wallet is read-only in Android; no external checkout or Play Billing in this milestone. The web companion hides purchase prompts for the native session. Browser-based safety-recipient links continue to be accessible to recipients; native sharing and app-link activation remain a later milestone.
+The native container registers a strict allowlist of existing HTTPS paths only. Android WebView debugging, mixed HTTP content, local file/content URI access, JavaScript geolocation, and direct WebView camera/microphone permission requests are disabled. TLS errors cancel the navigation. The browser shell only becomes visible after the matching UID is confirmed and a trusted product page finishes loading. It blocks external domains, arbitrary schemes, non-main-frame navigation, diagnostics, unsafe checkout links and embedded login. The existing web wallet is read-only in Android; no external checkout or Play Billing in this milestone. The web companion hides purchase prompts for the native session. Browser-based safety-recipient links continue to be accessible to recipients; native sharing and app-link activation remain a later milestone.
 
 ## Deployment and tests
+
+The direct Android WebView platform adapter is pinned to 4.8.1, which matches the project's existing AGP 8.9.x/Gradle 8.12 build toolchain. Newer adapter releases require a broader Gradle/AGP upgrade; do not introduce that upgrade as part of milestone 1.
 
 - The mobile development branch and the companion website/backend development branch are separate. The native shell cannot complete handoff against the existing production site until the separately reviewed, approved companion release and narrow signer permissions are configured.
 - The proposed signer must be a dedicated same-project service account without unrelated roles or a permanent private key. Review the exact scoped runtime permission to sign with it and to verify Firebase Auth user state before any production changes.

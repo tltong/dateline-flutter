@@ -942,13 +942,13 @@ packages:
     source: hosted
     version: "4.13.1"
   webview_flutter_android:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: webview_flutter_android
-      sha256: ad5182eff9a550925330cb9f0cb038eddfdd5712aba8b77aa0f0400e50f6e688
+      sha256: "2657f30206251dd1e30b6f3bb4b6a53e35bc946aede6d70abf2941fcb08f8c7b"
       url: "https://pub.dev"
     source: hosted
-    version: "4.12.0"
+    version: "4.8.1"
   webview_flutter_platform_interface:
     dependency: transitive
     description:
