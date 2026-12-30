@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../../utils/ui/brand_colors.dart';
 import '../domain/auth_input.dart';
 import '../domain/auth_service.dart';
+import 'sign_in_intro.dart';
 
 enum _AuthMode { signIn, register, reset }
 
@@ -126,7 +127,7 @@ class _AuthPageState extends State<AuthPage> {
                       ? Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Expanded(child: _BrandHero()),
+                            const Expanded(child: SignInIntro(wide: true)),
                             const SizedBox(width: 24),
                             Expanded(child: _buildCard(context)),
                           ],
@@ -134,7 +135,7 @@ class _AuthPageState extends State<AuthPage> {
                       : Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const _BrandHero(compact: true),
+                            const SignInIntro(wide: false),
                             const SizedBox(height: 18),
                             _buildCard(context),
                           ],
@@ -183,6 +184,16 @@ class _AuthPageState extends State<AuthPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (MediaQuery.sizeOf(context).width >= 760) ...[
+                  Center(
+                    child: Image.asset(
+                      'assets/images/dateline-wordmark.png',
+                      width: 191,
+                      semanticLabel: 'Dateline',
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                ],
                 if (!_resetting) ...[
                   _modeSelector(),
                   const SizedBox(height: 22),
@@ -444,52 +455,4 @@ class _AuthPageState extends State<AuthPage> {
       ),
     );
   }
-}
-
-class _BrandHero extends StatelessWidget {
-  const _BrandHero({this.compact = false});
-
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(23),
-      gradient: const LinearGradient(
-        colors: [BrandColors.garnet, BrandColors.garnetDeep],
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-      ),
-    ),
-    child: Padding(
-      padding: EdgeInsets.all(compact ? 20 : 32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Seven for Two',
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-              color: BrandColors.champagne,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          SizedBox(height: compact ? 10 : 38),
-          Text(
-            compact
-                ? 'Real dates. Real times. Real places.'
-                : 'Real dates.\nReal times.\nReal places.',
-            style:
-                (compact
-                        ? Theme.of(context).textTheme.headlineSmall
-                        : Theme.of(context).textTheme.displayMedium)
-                    ?.copyWith(
-                      color: BrandColors.surface,
-                      height: 1.12,
-                      fontWeight: FontWeight.w600,
-                    ),
-          ),
-        ],
-      ),
-    ),
-  );
 }

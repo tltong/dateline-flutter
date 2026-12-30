@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sevenfortwo/features/auth/auth_module.dart';
+import 'package:sevenfortwo/features/auth/presentation/sign_in_intro.dart';
 
 class _FakeAuth implements AuthService {
   String? operation;
@@ -65,6 +66,45 @@ Future<void> showPage(WidgetTester tester, AuthService auth, Size size) async {
 }
 
 void main() {
+  for (final size in [
+    const Size(320, 640),
+    const Size(390, 844),
+    const Size(1024, 768),
+  ]) {
+    testWidgets('web-aligned public introduction on $size', (tester) async {
+      final auth = _FakeAuth();
+      await showPage(tester, auth, size);
+      final photo = tester.widget<Image>(
+        find.byKey(const Key('auth-hero-photo')),
+      );
+      expect((photo.image as AssetImage).assetName, SignInIntro.heroAsset);
+      final banner = tester.widget<Image>(
+        find.byKey(const Key('auth-signup-promotion')),
+      );
+      expect(
+        (banner.image as AssetImage).assetName,
+        size.width >= 760 ? SignInIntro.wideBanner : SignInIntro.mobileBanner,
+      );
+      expect(banner.semanticLabel, SignInIntro.bannerDescription);
+      expect(find.byKey(const Key('auth-intro-video')), findsOneWidget);
+      expect(find.text('See how Dateline works'), findsOneWidget);
+      expect(find.byType(Scaffold), findsOneWidget);
+      await tester.ensureVisible(find.byKey(emailKey));
+      expect(tester.takeException(), isNull);
+      expect(auth.calls, 0);
+    });
+  }
+  test('intro media uses the exact hosted orientation-specific public assets', () {
+    expect(
+      SignInIntro.videoSource(const Size(390, 844)).toString(),
+      'https://dateline-bb0ff.web.app/assets/videos/dateline-intro-portrait.mp4',
+    );
+    expect(
+      SignInIntro.videoSource(const Size(1024, 768)).toString(),
+      'https://dateline-bb0ff.web.app/assets/videos/dateline-intro-landscape.mp4',
+    );
+  });
+
   testWidgets('email validation, password visibility and sign-in', (
     tester,
   ) async {
@@ -88,6 +128,7 @@ void main() {
           .obscureText,
       isTrue,
     );
+    await tester.ensureVisible(find.byTooltip('Show password'));
     await tester.tap(find.byTooltip('Show password'));
     await tester.pump();
     expect(
@@ -112,6 +153,7 @@ void main() {
   ) async {
     final auth = _FakeAuth();
     await showPage(tester, auth, const Size(1024, 768));
+    await tester.ensureVisible(find.byKey(emailKey));
     await tester.enterText(find.byKey(emailKey), 'test@example.invalid');
     await tapVisible(tester, registerModeKey);
     expect(find.text('Create your account'), findsOneWidget);
@@ -119,10 +161,12 @@ void main() {
       tester.widget<TextFormField>(find.byKey(emailKey)).controller?.text,
       'test@example.invalid',
     );
+    await tester.ensureVisible(find.byKey(passwordKey));
     await tester.enterText(find.byKey(passwordKey), 'abc');
     await tapVisible(tester, submitKey);
     expect(auth.calls, 0);
     expect(find.text('Use at least 6 characters.'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(passwordKey));
     await tester.enterText(find.byKey(passwordKey), 'abc123');
     await tapVisible(tester, submitKey);
     expect(auth.operation, 'register');
@@ -131,6 +175,7 @@ void main() {
   testWidgets('reset is generic and returns to sign-in', (tester) async {
     final auth = _FakeAuth();
     await showPage(tester, auth, const Size(390, 844));
+    await tester.ensureVisible(find.byKey(emailKey));
     await tester.enterText(find.byKey(emailKey), 'test@example.invalid');
     await tapVisible(tester, resetKey);
     expect(find.byKey(passwordKey), findsNothing);
@@ -166,7 +211,9 @@ void main() {
         ..pending = Completer<void>()
         ..error = StateError('provider details');
       await showPage(tester, auth, const Size(390, 844));
+      await tester.ensureVisible(find.byKey(emailKey));
       await tester.enterText(find.byKey(emailKey), 'test@example.invalid');
+      await tester.ensureVisible(find.byKey(passwordKey));
       await tester.enterText(find.byKey(passwordKey), 'abc123');
       await tester.ensureVisible(find.byKey(submitKey));
       await tester.tap(find.byKey(submitKey));

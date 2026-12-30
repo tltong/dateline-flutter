@@ -72,6 +72,12 @@ flutter:
   uses-material-design: true
   assets:
     - assets/icons/google-sign-in.png
+    - assets/images/asset-signin-hero.webp
+    - assets/images/dateline-reverse.png
+    - assets/images/dateline-wordmark.png
+    - assets/images/seven-for-two-signup.webp
+    - assets/images/seven-for-two-signup-mobile.webp
+    - assets/videos/dateline-intro-en.vtt
 
   # To add assets to your application, add an assets section, like this:
   # assets:
