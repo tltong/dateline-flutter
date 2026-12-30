@@ -1,26 +1,23 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
-import 'backend_check.dart';
+import 'app/seven_for_two_app.dart';
+import 'features/auth/auth_module.dart';
+import 'features/web_shell/web_shell_module.dart';
 import 'firebase_options.dart';
+import 'utils/firebase/callable_gateway.dart';
+
+// Preserve the existing diagnostic widget tests without making that page the
+// main application entry point.
+export 'app/backend_diagnostic_app.dart' show MyApp;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-  runApp(MyApp(check: FirebaseBackendCheck()));
-}
-
-class MyApp extends StatelessWidget {
-  const MyApp({super.key, required this.check});
-
-  final BackendCheck check;
-
-  @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'Seven for Two',
-    theme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff7b233b)),
+  runApp(
+    SevenForTwoApp(
+      auth: FirebaseAuthService(),
+      issuer: FirebaseWebSessionIssuer(FirebaseCallableGateway()),
     ),
-    home: BackendCheckPage(check: check),
   );
 }

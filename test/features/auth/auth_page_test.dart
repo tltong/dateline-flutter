@@ -55,7 +55,7 @@ Future<void> tapVisible(WidgetTester tester, Key key) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> showPage(WidgetTester tester, _FakeAuth auth, Size size) async {
+Future<void> showPage(WidgetTester tester, AuthService auth, Size size) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
