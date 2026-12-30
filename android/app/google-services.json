@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "133153428389-c60f76ki7q97224k3okljcei0nv4jnrn.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.dasseviatechnologies.sevenfortwo",
+            "certificate_hash": "0428e86934aa243c5794d39da44bb5e7e53bc916"
+          }
+        },
+        {
           "client_id": "133153428389-ubdj6lesahm5c0glfbfts9qg1c9a6tvh.apps.googleusercontent.com",
           "client_type": 3
         }
