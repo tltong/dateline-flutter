@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
+import '../../notifications/notifications_module.dart';
+import '../../../utils/firebase/firebase_messaging_gateway.dart';
 import '../application/session_handshake.dart';
 import '../domain/web_session.dart';
 
@@ -17,18 +19,26 @@ class WebShellPage extends StatefulWidget {
     required this.currentUid,
     required this.issuer,
     required this.onSignOut,
+    this.messaging,
+    this.notifications,
   });
 
   final String uid;
   final String? Function() currentUid;
   final WebSessionIssuer issuer;
   final Future<void> Function() onSignOut;
+  final MessagingGateway? messaging;
+  final NotificationService? notifications;
 
   @override
   State<WebShellPage> createState() => _WebShellPageState();
 }
 
-class _WebShellPageState extends State<WebShellPage> {
+class _WebShellPageState extends State<WebShellPage>
+    with WidgetsBindingObserver {
+  NotificationController? _push;
+  bool _openingNotice = false;
+  String? _lastBadgeRef;
   late final WebViewController _controller;
   late SessionHandshake _handshake;
   Timer? _deadline;
@@ -49,6 +59,16 @@ class _WebShellPageState extends State<WebShellPage> {
   void initState() {
     super.initState();
     _handshake = SessionHandshake(widget.uid);
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.messaging != null && widget.notifications != null) {
+      _push = NotificationController(
+        messaging: widget.messaging!,
+        service: widget.notifications!,
+        currentUser: () => _sameUser,
+        uid: widget.uid,
+      )..addListener(_pushChanged);
+      unawaited(_push!.start());
+    }
     _controller = WebViewController(
       onPermissionRequest: (request) => unawaited(request.deny()),
     );
@@ -189,6 +209,7 @@ class _WebShellPageState extends State<WebShellPage> {
       }
       _deadline?.cancel();
       if (!_ready) setState(() => _ready = true);
+      _pushChanged();
     } catch (_) {
       if (_current(generation)) _fail();
     }
@@ -284,6 +305,106 @@ if (window.top === window &&
     }
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !_logout) {
+      unawaited(_push?.refresh() ?? Future.value());
+      unawaited(_refreshBadge());
+    }
+  }
+
+  void _pushChanged() {
+    if (!mounted || _logout) return;
+    setState(() {});
+    final notice = _push?.notice;
+    if (_ready && notice != null && notice.ref != _lastBadgeRef) {
+      _lastBadgeRef = notice.ref;
+      unawaited(_refreshBadge());
+    }
+    final pending = _push?.pending;
+    if (_ready && pending != null && !_openingNotice) {
+      unawaited(_openNotice(pending));
+    }
+  }
+
+  Future<void> _refreshBadge() async {
+    if (!_ready || !_sameUser || _logout) return;
+    try {
+      if (!WebShellPolicy.isProductPage(await _controller.currentUrl())) return;
+      if (!_ready || !_sameUser || _logout) return;
+      await _controller.runJavaScript('''
+if (window.top === window && window.location.origin === 'https://dateline-bb0ff.web.app') {
+  window.dispatchEvent(new Event('dateline:native-update'));
+}
+''');
+    } catch (_) {}
+  }
+
+  Future<void> _openNotice(PushNotice notice) async {
+    if (!_ready || !_sameUser || _logout || _openingNotice) return;
+    _openingNotice = true;
+    _push?.consume(notice);
+    try {
+      final dateId = await _push?.resolve(notice);
+      if (!mounted || !_ready || !_sameUser || _logout) return;
+      if (dateId == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('This update is no longer available.')),
+        );
+        return;
+      }
+      await _controller.loadRequest(WebShellPolicy.dateDetail(dateId));
+    } catch (_) {
+      if (mounted && !_logout) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open the update.')),
+        );
+      }
+    } finally {
+      _openingNotice = false;
+      _pushChanged();
+    }
+  }
+
+  Future<void> _toggleNotifications() async {
+    final push = _push;
+    if (push == null || !_ready || _logout) return;
+    if (push.enabled) {
+      await push.disable();
+      return;
+    }
+    final consent = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Date updates'),
+        content: const Text(
+          'Allow brief notifications for date activity and reminders. Notifications never show names, messages or locations. You can turn them off at any time.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Enable'),
+          ),
+        ],
+      ),
+    );
+    if (consent != true || !mounted || _logout) return;
+    final enabled = await push.enable();
+    if (!enabled && mounted && !_logout) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Notifications are unavailable. Check permission or try again.',
+          ),
+        ),
+      );
+    }
+  }
+
   void _fail() {
     if (!mounted || _logout) return;
     _deadline?.cancel();
@@ -341,6 +462,7 @@ if (window.top === window &&
     }
     if (!mounted || !_sameUser) return;
     try {
+      await _push?.disable();
       await widget.onSignOut();
     } catch (_) {
       if (mounted) {
@@ -363,6 +485,9 @@ if (window.top === window &&
   void dispose() {
     ++_generation;
     _deadline?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _push?.removeListener(_pushChanged);
+    _push?.dispose();
     super.dispose();
   }
 
@@ -381,6 +506,20 @@ if (window.top === window &&
           onPressed: _ready && !_logout ? _back : null,
         ),
         actions: [
+          if (_push != null)
+            IconButton(
+              tooltip: _push!.enabled
+                  ? 'Turn off notifications'
+                  : 'Enable notifications',
+              icon: Icon(
+                _push!.enabled
+                    ? Icons.notifications_active_outlined
+                    : Icons.notifications_off_outlined,
+              ),
+              onPressed: _ready && !_logout && !_push!.busy
+                  ? _toggleNotifications
+                  : null,
+            ),
           IconButton(
             tooltip: 'Sign out',
             icon: const Icon(Icons.logout),
@@ -392,6 +531,11 @@ if (window.top === window &&
         top: false,
         child: Column(
           children: [
+            if (_ready && _push?.notice != null)
+              NotificationBanner(
+                open: () => unawaited(_openNotice(_push!.notice!)),
+                dismiss: _push!.dismiss,
+              ),
             if (_ready && _progress < 100)
               LinearProgressIndicator(value: _progress / 100),
             Expanded(

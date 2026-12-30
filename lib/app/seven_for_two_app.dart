@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../features/auth/auth_module.dart';
+import '../features/notifications/notifications_module.dart';
+import '../utils/firebase/firebase_messaging_gateway.dart';
 import '../features/web_shell/web_shell_module.dart';
 import '../utils/ui/brand_colors.dart';
 
@@ -13,11 +15,15 @@ class SevenForTwoApp extends StatefulWidget {
     required this.auth,
     required this.issuer,
     this.signedInBuilder,
+    this.messaging,
+    this.notifications,
   });
 
   final AuthService auth;
   final WebSessionIssuer issuer;
   final SignedInBuilder? signedInBuilder;
+  final MessagingGateway? messaging;
+  final NotificationService? notifications;
 
   @override
   State<SevenForTwoApp> createState() => _SevenForTwoAppState();
@@ -70,6 +76,8 @@ class _SevenForTwoAppState extends State<SevenForTwoApp> {
           uid: session.uid,
           currentUid: () => widget.auth.currentSession?.uid,
           issuer: widget.issuer,
+          messaging: widget.messaging,
+          notifications: widget.notifications,
           onSignOut: widget.auth.signOut,
         );
       },
