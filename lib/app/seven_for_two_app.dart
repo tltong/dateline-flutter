@@ -1,0 +1,78 @@
+import 'package:flutter/material.dart';
+
+import '../features/auth/auth_module.dart';
+import '../features/web_shell/web_shell_module.dart';
+import '../utils/ui/brand_colors.dart';
+
+typedef SignedInBuilder =
+    Widget Function(AuthSession session, Future<void> Function() signOut);
+
+class SevenForTwoApp extends StatefulWidget {
+  const SevenForTwoApp({
+    super.key,
+    required this.auth,
+    required this.issuer,
+    this.signedInBuilder,
+  });
+
+  final AuthService auth;
+  final WebSessionIssuer issuer;
+  final SignedInBuilder? signedInBuilder;
+
+  @override
+  State<SevenForTwoApp> createState() => _SevenForTwoAppState();
+}
+
+class _SevenForTwoAppState extends State<SevenForTwoApp> {
+  late Stream<AuthSession?> _sessions = widget.auth.sessionChanges;
+
+  @override
+  void didUpdateWidget(covariant SevenForTwoApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.auth != widget.auth) {
+      _sessions = widget.auth.sessionChanges;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'Seven for Two',
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: BrandColors.garnet,
+        brightness: Brightness.light,
+        surface: BrandColors.surface,
+      ),
+      scaffoldBackgroundColor: BrandColors.background,
+      useMaterial3: true,
+    ),
+    home: StreamBuilder<AuthSession?>(
+      stream: _sessions,
+      initialData: widget.auth.currentSession,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Scaffold(
+            body: Center(
+              child: FilledButton(
+                onPressed: widget.auth.signOut,
+                child: const Text('Sign in again'),
+              ),
+            ),
+          );
+        }
+        final session = snapshot.data;
+        if (session == null) return AuthPage(auth: widget.auth);
+        final builder = widget.signedInBuilder;
+        if (builder != null) return builder(session, widget.auth.signOut);
+        return WebShellPage(
+          key: ValueKey(session.uid),
+          uid: session.uid,
+          currentUid: () => widget.auth.currentSession?.uid,
+          issuer: widget.issuer,
+          onSignOut: widget.auth.signOut,
+        );
+      },
+    ),
+  );
+}
