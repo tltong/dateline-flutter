@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../features/auth/auth_module.dart';
+import '../features/notifications/notifications_module.dart';
+import '../utils/firebase/firebase_messaging_gateway.dart';
 import '../features/web_shell/web_shell_module.dart';
 import '../utils/ui/brand_colors.dart';
 
@@ -13,11 +17,15 @@ class SevenForTwoApp extends StatefulWidget {
     required this.auth,
     required this.issuer,
     this.signedInBuilder,
+    this.messaging,
+    this.notifications,
   });
 
   final AuthService auth;
   final WebSessionIssuer issuer;
   final SignedInBuilder? signedInBuilder;
+  final MessagingGateway? messaging;
+  final NotificationService? notifications;
 
   @override
   State<SevenForTwoApp> createState() => _SevenForTwoAppState();
@@ -25,12 +33,39 @@ class SevenForTwoApp extends StatefulWidget {
 
 class _SevenForTwoAppState extends State<SevenForTwoApp> {
   late Stream<AuthSession?> _sessions = widget.auth.sessionChanges;
+  NotificationAuthCleanup? _notificationCleanup;
+  StreamSubscription<AuthSession?>? _authCleanupSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    _listenForNotificationCleanup();
+  }
+
+  void _listenForNotificationCleanup() {
+    unawaited(_authCleanupSubscription?.cancel());
+    final messaging = widget.messaging;
+    if (messaging == null) return;
+    final guard = _notificationCleanup ??= NotificationAuthCleanup(messaging);
+    guard.observe(widget.auth.currentSession?.uid);
+    _authCleanupSubscription = _sessions.listen(
+      (session) => guard.observe(session?.uid),
+      onError: (Object _) {},
+    );
+  }
+
+  @override
+  void dispose() {
+    unawaited(_authCleanupSubscription?.cancel());
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(covariant SevenForTwoApp oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.auth != widget.auth) {
       _sessions = widget.auth.sessionChanges;
+      _listenForNotificationCleanup();
     }
   }
 
@@ -70,6 +105,9 @@ class _SevenForTwoAppState extends State<SevenForTwoApp> {
           uid: session.uid,
           currentUid: () => widget.auth.currentSession?.uid,
           issuer: widget.issuer,
+          messaging: widget.messaging,
+          notifications: widget.notifications,
+          notificationCleanup: _notificationCleanup,
           onSignOut: widget.auth.signOut,
         );
       },

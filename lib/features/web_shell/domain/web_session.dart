@@ -10,6 +10,11 @@ abstract final class WebShellPolicy {
     host,
     '/features/dating/date_discovery/pages/discover/discover.html',
   );
+  static Uri dateDetail(String dateId) => Uri.https(
+    host,
+    '/features/dating/date_lifecycle/pages/date/date.html',
+    {'dateId': dateId},
+  );
   static const loginPath =
       '/features/accounts/onboarding/pages/sign-in/sign-in.html';
   static const _pages = {
