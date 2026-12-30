@@ -242,7 +242,7 @@ class NotificationController extends ChangeNotifier {
 
   Future<void> _disable() async {
     final wasEnabled =
-        _enabled || _messaging.autoInitEnabled || _enabling != null;
+        _enabled || _messaging.autoInitEnabled || _token != null;
     _enabled = false;
     _registered = false;
     _pending = null;
@@ -252,6 +252,10 @@ class NotificationController extends ChangeNotifier {
     // Wait for the permission/registration operation to observe cancellation.
     // A late permission result must never re-enable auto-init after sign-out.
     await _enabling;
+    // A cancelled permission prompt that never enabled auto-init must not
+    // create a token just to clean it up.
+    final hadRegistration =
+        wasEnabled || _messaging.autoInitEnabled || _token != null;
     try {
       await _messaging.setConsent(null);
     } catch (_) {}
@@ -260,7 +264,7 @@ class NotificationController extends ChangeNotifier {
     } catch (_) {}
     await _queue;
     var token = _token;
-    if (token == null && wasEnabled) {
+    if (token == null && hadRegistration) {
       try {
         token = await _messaging.getToken();
       } catch (_) {}
@@ -273,7 +277,7 @@ class NotificationController extends ChangeNotifier {
     _token = null;
     _registeredAt = null;
     _registered = false;
-    if (wasEnabled) {
+    if (hadRegistration) {
       try {
         await _messaging.deleteToken();
       } catch (_) {}
