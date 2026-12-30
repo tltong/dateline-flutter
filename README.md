@@ -1,6 +1,10 @@
 # sevenfortwo
 
-A new Flutter project.
+Android client for Dateline / Seven for Two.
+
+## Development standards
+
+Read the [Flutter coding standard](docs/coding-standard.md) before contributing.
 
 ## Getting Started
 
