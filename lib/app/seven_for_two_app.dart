@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../features/auth/auth_module.dart';
 import '../features/notifications/notifications_module.dart';
+import '../features/media/media_module.dart';
 import '../utils/firebase/firebase_messaging_gateway.dart';
 import '../features/web_shell/web_shell_module.dart';
 import '../utils/ui/brand_colors.dart';
@@ -19,6 +20,8 @@ class SevenForTwoApp extends StatefulWidget {
     this.signedInBuilder,
     this.messaging,
     this.notifications,
+    this.mediaPicker,
+    this.liveness,
   });
 
   final AuthService auth;
@@ -26,6 +29,8 @@ class SevenForTwoApp extends StatefulWidget {
   final SignedInBuilder? signedInBuilder;
   final MessagingGateway? messaging;
   final NotificationService? notifications;
+  final MediaPicker? mediaPicker;
+  final LivenessService? liveness;
 
   @override
   State<SevenForTwoApp> createState() => _SevenForTwoAppState();
@@ -107,6 +112,8 @@ class _SevenForTwoAppState extends State<SevenForTwoApp> {
           issuer: widget.issuer,
           messaging: widget.messaging,
           notifications: widget.notifications,
+          mediaPicker: widget.mediaPicker,
+          liveness: widget.liveness,
           notificationCleanup: _notificationCleanup,
           onSignOut: widget.auth.signOut,
         );

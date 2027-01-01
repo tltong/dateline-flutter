@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../../notifications/notifications_module.dart';
+import '../../media/media_module.dart';
 import '../../../utils/firebase/firebase_messaging_gateway.dart';
 import '../application/session_handshake.dart';
 import '../domain/web_session.dart';
@@ -22,6 +24,8 @@ class WebShellPage extends StatefulWidget {
     this.messaging,
     this.notifications,
     this.notificationCleanup,
+    this.mediaPicker,
+    this.liveness,
   });
 
   final String uid;
@@ -30,6 +34,8 @@ class WebShellPage extends StatefulWidget {
   final Future<void> Function() onSignOut;
   final MessagingGateway? messaging;
   final NotificationService? notifications;
+  final MediaPicker? mediaPicker;
+  final LivenessService? liveness;
   final NotificationAuthCleanup? notificationCleanup;
 
   @override
@@ -41,6 +47,9 @@ class _WebShellPageState extends State<WebShellPage>
   NotificationController? _push;
   bool _notificationsStarted = false;
   bool _openingNotice = false;
+  bool _mediaOpen = false;
+  int _documentGeneration = 0;
+  final Set<File> _stagedMedia = {};
   String? _lastBadgeRef;
   late final WebViewController _controller;
   late SessionHandshake _handshake;
@@ -104,6 +113,9 @@ class _WebShellPageState extends State<WebShellPage>
         await platform.setGeolocationEnabled(false);
         await platform.setMixedContentMode(MixedContentMode.neverAllow);
         await platform.setMediaPlaybackRequiresUserGesture(true);
+        if (widget.mediaPicker != null) {
+          await platform.setOnShowFileSelector(_selectMedia);
+        }
       }
       await _controller.setJavaScriptMode(JavaScriptMode.unrestricted);
       await _controller.setBackgroundColor(Colors.transparent);
@@ -111,6 +123,13 @@ class _WebShellPageState extends State<WebShellPage>
         'DatelineNative',
         onMessageReceived: (message) => unawaited(_onMessage(message.message)),
       );
+      if (widget.liveness != null) {
+        await _controller.addJavaScriptChannel(
+          'DatelineMedia',
+          onMessageReceived: (message) =>
+              unawaited(_verifyMedia(message.message)),
+        );
+      }
       await _controller.setNavigationDelegate(
         NavigationDelegate(
           onNavigationRequest: _navigate,
@@ -194,6 +213,8 @@ class _WebShellPageState extends State<WebShellPage>
 
   void _pageStarted(String url) {
     if (!mounted) return;
+    ++_documentGeneration;
+    unawaited(_releaseStagedMedia());
     if (_logout) {
       if (!WebShellPolicy.isBootstrap(url)) unawaited(_finishLogout());
       return;
@@ -229,6 +250,120 @@ class _WebShellPageState extends State<WebShellPage>
       _pushChanged();
     } catch (_) {
       if (_current(generation)) _fail();
+    }
+  }
+
+  bool _mediaCurrent(int document) =>
+      _ready &&
+      _authenticated &&
+      !_logout &&
+      !_failed &&
+      mounted &&
+      _sameUser &&
+      document == _documentGeneration;
+
+  Future<void> _releaseStagedMedia() async {
+    final files = _stagedMedia.toList();
+    _stagedMedia.clear();
+    for (final file in files) {
+      await widget.mediaPicker?.release(file);
+    }
+  }
+
+  Future<List<String>> _selectMedia(FileSelectorParams params) async {
+    final picker = widget.mediaPicker;
+    final document = _documentGeneration;
+    if (picker == null || _mediaOpen || !_mediaCurrent(document)) return [];
+    _mediaOpen = true;
+    File? file;
+    try {
+      final url = await _controller.currentUrl();
+      if (!_mediaCurrent(document) || !WebShellPolicy.isProductPage(url)) {
+        return [];
+      }
+      final request = MediaRequest.fromForm(
+        path: WebShellPolicy.trustedUri(url)!.path,
+        acceptTypes: params.acceptTypes,
+        singleFile: params.mode == FileSelectorMode.open,
+        capture: params.isCaptureEnabled,
+      );
+      if (request == null || !mounted) return [];
+      file = await Navigator.of(context).push<File>(
+        MaterialPageRoute(
+          builder: (_) => MediaPickerPage(
+            request: request,
+            picker: picker,
+            current: () => _mediaCurrent(document),
+          ),
+        ),
+      );
+      if (file == null ||
+          !_mediaCurrent(document) ||
+          await _controller.currentUrl() != url ||
+          !_mediaCurrent(document)) {
+        return [];
+      }
+      final uri = file.uri.toString();
+      _stagedMedia.add(file);
+      file = null;
+      // The standard WebView file chooser attaches this explicit selection to
+      // the current file input; file/content navigation stays disabled.
+      return [uri];
+    } catch (_) {
+      return [];
+    } finally {
+      if (file != null) await picker.release(file);
+      _mediaOpen = false;
+    }
+  }
+
+  Future<void> _verifyMedia(String message) async {
+    final service = widget.liveness;
+    final request = LivenessRequest.parse(message);
+    final document = _documentGeneration;
+    if (service == null ||
+        request == null ||
+        _mediaOpen ||
+        !_mediaCurrent(document)) {
+      return;
+    }
+    _mediaOpen = true;
+    try {
+      final url = await _controller.currentUrl();
+      if (!_mediaCurrent(document) ||
+          !WebShellPolicy.isProductPage(url) ||
+          WebShellPolicy.trustedUri(url)?.path !=
+              '/features/accounts/profile_management/pages/profile/profile.html' ||
+          !mounted) {
+        return;
+      }
+      final outcome =
+          await Navigator.of(context).push<LivenessOutcome>(
+            MaterialPageRoute(
+              builder: (_) => LivenessPage(
+                photoId: request.photoId,
+                service: service,
+                current: () => _mediaCurrent(document),
+              ),
+            ),
+          ) ??
+          LivenessOutcome.cancelled;
+      if (!_mediaCurrent(document) ||
+          await _controller.currentUrl() != url ||
+          !_mediaCurrent(document)) {
+        return;
+      }
+      final payload = jsonEncode({
+        'requestId': request.requestId,
+        'status': outcome.name,
+      });
+      await _controller.runJavaScript(
+        'window.dispatchEvent(new CustomEvent("dateline-native-liveness-result", {detail: $payload}));',
+      );
+    } catch (_) {
+      // A lost document or session cannot receive a result.
+    } finally {
+      _mediaOpen = false;
     }
   }
 
@@ -507,6 +642,7 @@ if (window.top === window && window.location.origin === 'https://dateline-bb0ff.
     WidgetsBinding.instance.removeObserver(this);
     _push?.removeListener(_pushChanged);
     _push?.dispose();
+    unawaited(_releaseStagedMedia());
     super.dispose();
   }
 
@@ -535,7 +671,8 @@ if (window.top === window && window.location.origin === 'https://dateline-bb0ff.
                     ? Icons.notifications_active_outlined
                     : Icons.notifications_off_outlined,
               ),
-              onPressed: _ready && !_logout && _notificationsStarted && !_push!.busy
+              onPressed:
+                  _ready && !_logout && _notificationsStarted && !_push!.busy
                   ? _toggleNotifications
                   : null,
             ),
