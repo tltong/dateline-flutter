@@ -28,7 +28,8 @@ class FirebaseLivenessService implements LivenessService {
       final response = await _gateway.call('startPhotoVerification', {
         'photoId': photoId,
       });
-      if (!current() || response is! Map) return LivenessOutcome.cancelled;
+      if (!current()) return LivenessOutcome.cancelled;
+      if (response is! Map) return LivenessOutcome.unavailable;
       final sessionId = response['sessionId'];
       final awsSession = response['awsSessionId'];
       final credentials = response['credentials'];

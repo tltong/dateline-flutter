@@ -33,31 +33,84 @@ class DeviceMediaPicker {
             requestFullMetadata: false,
           );
     if (selected == null) return null;
-    final length = await selected.length();
-    final maxLength = video ? 100 * 1024 * 1024 : 25 * 1024 * 1024;
-    if (length <= 0 || length > maxLength) {
-      throw const MediaSelectionException('Choose a smaller media file.');
-    }
-    final ext = selected.name.split('.').last.toLowerCase();
-    final allowed = video
-        ? {'mp4', 'mov', 'webm'}
-        : {'jpg', 'jpeg', 'png', 'webp'};
-    if (!allowed.contains(ext)) {
-      throw MediaSelectionException(
-        video
-            ? 'Choose an MP4, MOV, or WebM video.'
-            : 'Choose a JPEG, PNG, or WebP photo.',
-      );
-    }
     final cache = await getTemporaryDirectory();
-    final dir = await cache.createTemp('dateline-media-');
     try {
-      final target = File('${dir.path}/selected.$ext');
-      await selected.saveTo(target.path);
-      return target;
+      final length = await selected.length();
+      final maxLength = video ? 100 * 1024 * 1024 : 25 * 1024 * 1024;
+      if (length <= 0 || length > maxLength) {
+        throw const MediaSelectionException('Choose a smaller media file.');
+      }
+      final ext = selected.name.split('.').last.toLowerCase();
+      final allowed = video
+          ? {'mp4', 'mov', 'webm'}
+          : {'jpg', 'jpeg', 'png', 'webp'};
+      if (!allowed.contains(ext)) {
+        throw MediaSelectionException(
+          video
+              ? 'Choose an MP4, MOV, or WebM video.'
+              : 'Choose a JPEG, PNG, or WebP photo.',
+        );
+      }
+      final dir = await cache.createTemp('dateline-media-');
+      try {
+        final target = File('${dir.path}/selected.$ext');
+        await selected.saveTo(target.path);
+        return target;
+      } catch (_) {
+        await dir.delete(recursive: true);
+        rethrow;
+      }
+    } finally {
+      // image_picker copies into the application cache. Never delete a
+      // gallery original or follow a symlink outside our private cache.
+      await _discardPickerCache(selected, cache);
+    }
+  }
+
+  static Future<void> _discardPickerCache(
+    XFile selected,
+    Directory cache,
+  ) async {
+    try {
+      final root = await cache.resolveSymbolicLinks();
+      final source = File(selected.path);
+      final resolved = await source.resolveSymbolicLinks();
+      if (resolved.startsWith('$root/') &&
+          await FileSystemEntity.type(selected.path, followLinks: false) ==
+              FileSystemEntityType.file) {
+        await source.delete();
+      }
+    } on FileSystemException {
+      // Reclaimable system cache, best effort only.
+    }
+  }
+
+  /// A restarted process cannot safely reattach files selected by an earlier
+  /// signed-in user. Clear only our own staging folders before opening a shell.
+  static Future<void> discardStale() async {
+    try {
+      final cache = await getTemporaryDirectory();
+      // Android can kill the process while a camera intent is open. A recovered
+      // file must never be silently attached to a different account or form.
+      try {
+        final lost = await ImagePicker().retrieveLostData();
+        for (final file in lost.files ?? <XFile>[]) {
+          await _discardPickerCache(file, cache);
+        }
+      } catch (_) {
+        // No usable lost data on this platform/session.
+      }
+      await for (final item in cache.list(followLinks: false)) {
+        if (item is Directory &&
+            item.uri.pathSegments
+                .where((s) => s.isNotEmpty)
+                .last
+                .startsWith('dateline-media-')) {
+          await item.delete(recursive: true);
+        }
+      }
     } catch (_) {
-      await dir.delete(recursive: true);
-      rethrow;
+      // A failed cleanup must not block sign-in; never log media paths.
     }
   }
 
