@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'app/seven_for_two_app.dart';
 import 'features/auth/auth_module.dart';
 import 'features/notifications/notifications_module.dart';
+import 'features/media/media_module.dart';
+import 'utils/platform/liveness_camera.dart';
+import 'utils/platform/media_picker.dart';
 import 'utils/firebase/firebase_messaging_gateway.dart';
 import 'features/web_shell/web_shell_module.dart';
 import 'firebase_options.dart';
@@ -16,6 +19,7 @@ export 'app/backend_diagnostic_app.dart' show MyApp;
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  await DeviceMediaPicker.discardStale();
   final auth = FirebaseAuthService();
   final messaging = FirebaseMessagingGateway();
   runApp(
@@ -24,6 +28,11 @@ Future<void> main() async {
       issuer: FirebaseWebSessionIssuer(FirebaseCallableGateway()),
       notifications: FirebaseNotifications(FirebaseCallableGateway()),
       messaging: messaging,
+      mediaPicker: NativeMediaPicker(),
+      liveness: FirebaseLivenessService(
+        FirebaseCallableGateway(),
+        AndroidLivenessCamera(),
+      ),
     ),
   );
 }
