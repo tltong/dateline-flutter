@@ -8,6 +8,8 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../../notifications/notifications_module.dart';
 import '../../media/media_module.dart';
+import '../../location/location_module.dart';
+import '../../../utils/platform/device_location.dart';
 import '../../../utils/firebase/firebase_messaging_gateway.dart';
 import '../application/session_handshake.dart';
 import '../domain/web_session.dart';
@@ -26,6 +28,7 @@ class WebShellPage extends StatefulWidget {
     this.notificationCleanup,
     this.mediaPicker,
     this.liveness,
+    this.location,
   });
 
   final String uid;
@@ -36,6 +39,7 @@ class WebShellPage extends StatefulWidget {
   final NotificationService? notifications;
   final MediaPicker? mediaPicker;
   final LivenessService? liveness;
+  final LocationGateway? location;
   final NotificationAuthCleanup? notificationCleanup;
 
   @override
@@ -128,6 +132,13 @@ class _WebShellPageState extends State<WebShellPage>
           'DatelineMedia',
           onMessageReceived: (message) =>
               unawaited(_verifyMedia(message.message)),
+        );
+      }
+      if (widget.location != null) {
+        await _controller.addJavaScriptChannel(
+          'DatelineLocation',
+          onMessageReceived: (message) =>
+              unawaited(_checkInLocation(message.message)),
         );
       }
       await _controller.setNavigationDelegate(
@@ -362,6 +373,68 @@ class _WebShellPageState extends State<WebShellPage>
       );
     } catch (_) {
       // A lost document or session cannot receive a result.
+    } finally {
+      _mediaOpen = false;
+    }
+  }
+
+  Future<void> _checkInLocation(String message) async {
+    final gateway = widget.location;
+    final request = CheckInLocationRequest.parse(message);
+    final document = _documentGeneration;
+    final generation = _generation;
+    if (gateway == null ||
+        request == null ||
+        _mediaOpen ||
+        !_mediaCurrent(document) ||
+        _openingNotice ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    _mediaOpen = true;
+    final requestClock = Stopwatch()..start();
+    bool current() =>
+        _mediaCurrent(document) &&
+        generation == _generation &&
+        requestClock.elapsed < const Duration(seconds: 110);
+    try {
+      final url = await _controller.currentUrl();
+      if (!current() ||
+          !WebShellPolicy.isProductPage(url) ||
+          !CheckInLocationPolicy.allowsPath(
+            WebShellPolicy.trustedUri(url)?.path,
+          ) ||
+          !mounted) {
+        return;
+      }
+      final result =
+          await Navigator.of(context).push<CheckInLocationResult>(
+            MaterialPageRoute(
+              builder: (_) =>
+                  CheckInLocationPage(gateway: gateway, current: current),
+            ),
+          ) ??
+          const CheckInLocationResult.failure(LocationFailure.cancelled);
+      if (!current() ||
+          await _controller.currentUrl() != url ||
+          !current() ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        return;
+      }
+      final payload = jsonEncode(
+        result.payload(request.requestId, DateTime.now()),
+      );
+      // Check again inside the exact document before exposing any coordinates.
+      // No data in URL, cache, logs, or other screens.
+      await _controller.runJavaScript('''
+(() => {
+  if (window.top !== window || window.location.href !== ${jsonEncode(url)} ||
+      window.sessionStorage.getItem('dateline:native-shell') !== '1') return;
+  window.dispatchEvent(new CustomEvent('dateline-native-location-result', {detail: $payload}));
+})();
+''');
+    } catch (_) {
+      // Lost documents and sessions must never receive a location.
     } finally {
       _mediaOpen = false;
     }

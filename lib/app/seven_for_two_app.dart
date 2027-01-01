@@ -6,6 +6,7 @@ import '../features/auth/auth_module.dart';
 import '../features/notifications/notifications_module.dart';
 import '../features/media/media_module.dart';
 import '../utils/firebase/firebase_messaging_gateway.dart';
+import '../utils/platform/device_location.dart';
 import '../features/web_shell/web_shell_module.dart';
 import '../utils/ui/brand_colors.dart';
 
@@ -22,6 +23,7 @@ class SevenForTwoApp extends StatefulWidget {
     this.notifications,
     this.mediaPicker,
     this.liveness,
+    this.location,
   });
 
   final AuthService auth;
@@ -31,6 +33,7 @@ class SevenForTwoApp extends StatefulWidget {
   final NotificationService? notifications;
   final MediaPicker? mediaPicker;
   final LivenessService? liveness;
+  final LocationGateway? location;
 
   @override
   State<SevenForTwoApp> createState() => _SevenForTwoAppState();
@@ -114,6 +117,7 @@ class _SevenForTwoAppState extends State<SevenForTwoApp> {
           notifications: widget.notifications,
           mediaPicker: widget.mediaPicker,
           liveness: widget.liveness,
+          location: widget.location,
           notificationCleanup: _notificationCleanup,
           onSignOut: widget.auth.signOut,
         );
