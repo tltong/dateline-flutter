@@ -6,6 +6,7 @@ import 'features/auth/auth_module.dart';
 import 'features/notifications/notifications_module.dart';
 import 'features/media/media_module.dart';
 import 'utils/platform/liveness_camera.dart';
+import 'utils/platform/device_location.dart';
 import 'utils/platform/media_picker.dart';
 import 'utils/firebase/firebase_messaging_gateway.dart';
 import 'features/web_shell/web_shell_module.dart';
@@ -29,6 +30,7 @@ Future<void> main() async {
       notifications: FirebaseNotifications(FirebaseCallableGateway()),
       messaging: messaging,
       mediaPicker: NativeMediaPicker(),
+      location: DeviceLocation(),
       liveness: FirebaseLivenessService(
         FirebaseCallableGateway(),
         AndroidLivenessCamera(),
